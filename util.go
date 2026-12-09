@@ -292,12 +292,13 @@ func (g *Generator) generateServiceClientMethods(gfile *protogen.GeneratedFile, 
 
 		if method.Desc.IsStreamingClient() /*&& !method.Desc.IsStreamingServer()*/ {
 			gfile.P("func (s *", unexport(serviceName), "Client", method.GoName, ") CloseAndRecv() (*", gfile.QualifiedGoIdent(method.Output.GoIdent), ", error) {")
-			gfile.P("msg := &", gfile.QualifiedGoIdent(method.Output.GoIdent), "{}")
-			gfile.P("err := s.RecvMsg(msg)")
-			gfile.P("if err == nil {")
-			gfile.P("err = s.Close()")
+			gfile.P("// CloseSend first: the server finishes processing only after the")
+			gfile.P("// client half-closes, so blocking on RecvMsg before that would deadlock.")
+			gfile.P("if err := s.CloseSend(); err != nil {")
+			gfile.P("return nil, err")
 			gfile.P("}")
-			gfile.P("if err != nil {")
+			gfile.P("msg := &", gfile.QualifiedGoIdent(method.Output.GoIdent), "{}")
+			gfile.P("if err := s.RecvMsg(msg); err != nil {")
 			gfile.P("return nil, err")
 			gfile.P("}")
 			gfile.P("return msg, nil")
@@ -382,11 +383,7 @@ func (g *Generator) generateServiceServerMethods(gfile *protogen.GeneratedFile, 
 		}
 		if method.Desc.IsStreamingClient() || method.Desc.IsStreamingServer() {
 			if !method.Desc.IsStreamingClient() {
-				gfile.P("msg := &", gfile.QualifiedGoIdent(method.Input.GoIdent), "{}")
-				gfile.P("if err := stream.Recv(msg); err != nil {")
-				gfile.P("return err")
-				gfile.P("}")
-				gfile.P("return h.", serviceName, "Server.", method.GoName, "(ctx, msg, &", unexport(serviceName), method.GoName, "Stream{stream})")
+				gfile.P("return h.", serviceName, "Server.", method.GoName, "(ctx, req, &", unexport(serviceName), method.GoName, "Stream{stream})")
 			} else {
 				gfile.P("return h.", serviceName, "Server.", method.GoName, "(ctx, &", unexport(serviceName), method.GoName, "Stream{stream})")
 			}
@@ -449,7 +446,7 @@ func (g *Generator) generateServiceServerMethods(gfile *protogen.GeneratedFile, 
 				}
 				gfile.P(")")
 			}
-			gfile.P("return h.", serviceName, "Server.", method.GoName, "(ctx, req, rsp)")
+			gfile.P("return h.", serviceName, "Server.", method.GoName, "(ctx, req)")
 		}
 		gfile.P("}")
 		gfile.P()
@@ -457,16 +454,6 @@ func (g *Generator) generateServiceServerMethods(gfile *protogen.GeneratedFile, 
 		if method.Desc.IsStreamingClient() || method.Desc.IsStreamingServer() {
 			gfile.P("type ", unexport(serviceName), method.GoName, "Stream struct {")
 			gfile.P("stream ", microServerPackage.Ident("Stream"))
-			gfile.P("}")
-		}
-
-		if /*method.Desc.IsStreamingClient() && !*/ method.Desc.IsStreamingServer() {
-			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) SendAndClose(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error {")
-			gfile.P("err := s.SendMsg(msg)")
-			gfile.P("if err == nil {")
-			gfile.P("err = s.stream.Close()")
-			gfile.P("}")
-			gfile.P("return err")
 			gfile.P("}")
 		}
 
@@ -480,34 +467,39 @@ func (g *Generator) generateServiceServerMethods(gfile *protogen.GeneratedFile, 
 			gfile.P("return s.stream.Context()")
 			gfile.P("}")
 			gfile.P()
+		}
 
-			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) SendMsg(msg interface{}) error {")
+		if method.Desc.IsStreamingServer() {
+			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) Send(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error {")
 			gfile.P("return s.stream.Send(msg)")
 			gfile.P("}")
 			gfile.P()
+		}
 
-			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) RecvMsg(msg interface{}) error {")
-			gfile.P("return s.stream.Recv(msg)")
+		if method.Desc.IsStreamingClient() {
+			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) Header() ", microMetadataPackage.Ident("Metadata"), " {")
+			gfile.P("return s.stream.Request().Header()")
 			gfile.P("}")
 			gfile.P()
 
-			if method.Desc.IsStreamingServer() {
-				gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) Send(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error {")
-				gfile.P("return s.stream.Send(msg)")
-				gfile.P("}")
-				gfile.P()
-			}
+			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) Recv() (*", gfile.QualifiedGoIdent(method.Input.GoIdent), ", error) {")
+			gfile.P("msg := &", gfile.QualifiedGoIdent(method.Input.GoIdent), "{}")
+			gfile.P("if err := s.stream.Recv(msg); err != nil {")
+			gfile.P("return nil, err")
+			gfile.P("}")
+			gfile.P("return msg, nil")
+			gfile.P("}")
+			gfile.P()
+		}
 
-			if method.Desc.IsStreamingClient() {
-				gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) Recv() (*", gfile.QualifiedGoIdent(method.Input.GoIdent), ", error) {")
-				gfile.P("msg := &", gfile.QualifiedGoIdent(method.Input.GoIdent), "{}")
-				gfile.P("if err := s.stream.Recv(msg); err != nil {")
-				gfile.P("return nil, err")
-				gfile.P("}")
-				gfile.P("return msg, nil")
-				gfile.P("}")
-				gfile.P()
-			}
+		if method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
+			gfile.P("func (s *", unexport(serviceName), method.GoName, "Stream) SendAndClose(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error {")
+			gfile.P("if err := s.stream.Send(msg); err != nil {")
+			gfile.P("return err")
+			gfile.P("}")
+			gfile.P("return s.stream.Close()")
+			gfile.P("}")
+			gfile.P()
 		}
 
 	}
@@ -547,20 +539,21 @@ func generateServerFuncSignature(gfile *protogen.GeneratedFile, serviceName stri
 		"func (h *", unexport(serviceName), "Server) ", method.GoName,
 		"(ctx ", contextPackage.Ident("Context"),
 	)
-	if private && (method.Desc.IsStreamingClient() || method.Desc.IsStreamingServer()) {
-		args = append(args, ", stream ", microServerPackage.Ident("Stream"))
-	} else {
-		if !method.Desc.IsStreamingClient() {
-			args = append(args, ", req *", gfile.QualifiedGoIdent(method.Input.GoIdent))
-		}
-		if method.Desc.IsStreamingServer() || method.Desc.IsStreamingClient() {
+	if !method.Desc.IsStreamingClient() {
+		args = append(args, ", req *", gfile.QualifiedGoIdent(method.Input.GoIdent))
+	}
+	if method.Desc.IsStreamingServer() || method.Desc.IsStreamingClient() {
+		if private {
+			args = append(args, ", stream ", microServerPackage.Ident("Stream"))
+		} else {
 			args = append(args, ", stream ", serviceName, "_", method.GoName, "Stream")
 		}
-		if !method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
-			args = append(args, ", rsp *", gfile.QualifiedGoIdent(method.Output.GoIdent))
-		}
 	}
-	args = append(args, ") error {")
+	if !method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
+		args = append(args, ") (*", gfile.QualifiedGoIdent(method.Output.GoIdent), ", error) {")
+	} else {
+		args = append(args, ") error {")
+	}
 	gfile.P(args...)
 }
 
@@ -569,20 +562,21 @@ func generateServerSignature(gfile *protogen.GeneratedFile, serviceName string, 
 		method.GoName,
 		"(ctx ", contextPackage.Ident("Context"),
 	)
-	if private && (method.Desc.IsStreamingClient() || method.Desc.IsStreamingServer()) {
-		args = append(args, ", stream ", microServerPackage.Ident("Stream"))
-	} else {
-		if !method.Desc.IsStreamingClient() {
-			args = append(args, ", req *", gfile.QualifiedGoIdent(method.Input.GoIdent))
-		}
-		if method.Desc.IsStreamingServer() || method.Desc.IsStreamingClient() {
+	if !method.Desc.IsStreamingClient() {
+		args = append(args, ", req *", gfile.QualifiedGoIdent(method.Input.GoIdent))
+	}
+	if method.Desc.IsStreamingServer() || method.Desc.IsStreamingClient() {
+		if private {
+			args = append(args, ", stream ", microServerPackage.Ident("Stream"))
+		} else {
 			args = append(args, ", stream ", serviceName, "_", method.GoName, "Stream")
 		}
-		if !method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
-			args = append(args, ", rsp *", gfile.QualifiedGoIdent(method.Output.GoIdent))
-		}
 	}
-	args = append(args, ") error")
+	if !method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
+		args = append(args, ") (*", gfile.QualifiedGoIdent(method.Output.GoIdent), ", error)")
+	} else {
+		args = append(args, ") error")
+	}
 	gfile.P(args...)
 }
 
@@ -686,18 +680,16 @@ func (g *Generator) generateServiceServerStreamInterface(gfile *protogen.Generat
 		methodName := method.GoName
 		gfile.P("type ", serviceName, "_", methodName, "Stream interface {")
 		gfile.P("Context() ", contextPackage.Ident("Context"))
-		gfile.P("SendMsg(msg interface{}) error")
-		gfile.P("RecvMsg(msg interface{}) error")
-		if /*method.Desc.IsStreamingClient() && !*/ method.Desc.IsStreamingServer() {
-			gfile.P("SendAndClose(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error")
-			//	gfile.P("CloseSend() error")
-		}
 		gfile.P("Close() error")
 		if method.Desc.IsStreamingClient() {
+			gfile.P("Header() ", microMetadataPackage.Ident("Metadata"))
 			gfile.P("Recv() (*", gfile.QualifiedGoIdent(method.Input.GoIdent), ", error)")
 		}
 		if method.Desc.IsStreamingServer() {
 			gfile.P("Send(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error")
+		}
+		if method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
+			gfile.P("SendAndClose(msg *", gfile.QualifiedGoIdent(method.Output.GoIdent), ") error")
 		}
 		gfile.P("}")
 		gfile.P()

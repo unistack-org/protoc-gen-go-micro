@@ -23,7 +23,7 @@ var (
 	microClientHttpPackage = protogen.GoImportPath("go.unistack.org/micro-client-http/v5")
 	microServerHttpPackage = protogen.GoImportPath("go.unistack.org/micro-server-http/v5")
 	microCodecPackage      = protogen.GoImportPath("go.unistack.org/micro-proto/v5/codec")
-	microErrorsPackage     = protogen.GoImportPath("go.unistack.org/micro/v4/errors")
+	microErrorsPackage     = protogen.GoImportPath("go.unistack.org/micro/v5/errors")
 	grpcPackage            = protogen.GoImportPath("google.golang.org/grpc")
 	protojsonPackage       = protogen.GoImportPath("google.golang.org/protobuf/encoding/protojson")
 	timePackage            = protogen.GoImportPath("time")
