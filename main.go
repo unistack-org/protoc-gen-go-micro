@@ -48,6 +48,12 @@ type Generator struct {
 	graphqlFile   string
 	reflection    bool
 	plugin        *protogen.Plugin
+	// samePackage marks components that generate a service implementation
+	// (rpc/http) together with the "micro" component: in that case the impl
+	// file belongs to the same package as the generated interfaces (v3
+	// bridge layout), so service-interface references stay local and only
+	// message references are qualified to the proto package.
+	samePackage bool
 }
 
 func (g *Generator) Generate(plugin *protogen.Plugin) error {
@@ -83,6 +89,7 @@ func (g *Generator) Generate(plugin *protogen.Plugin) error {
 			genClient = true
 		}
 	}
+	g.samePackage = strings.Contains(g.components, "micro")
 
 	// Protoc passes a slice of File structs for us to process
 	for _, component := range strings.Split(g.components, "|") {

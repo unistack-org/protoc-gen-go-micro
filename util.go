@@ -36,7 +36,13 @@ func (g *Generator) newGeneratedFile(plugin *protogen.Plugin, file *protogen.Fil
 	gname := file.GeneratedFilenamePrefix + "_micro_" + component + ".pb.go"
 	path := file.GoImportPath
 	if g.standalone {
-		path = protogen.GoImportPath(string(file.GoImportPath) + "/" + component)
+		if g.samePackage {
+			// The impl file joins the micro component's package (v3 bridge
+			// layout: interfaces and implementation together in one dir).
+			path = "."
+		} else {
+			path = protogen.GoImportPath(string(file.GoImportPath) + "/" + component)
+		}
 	}
 
 	gFile := plugin.NewGeneratedFile(gname, path)
@@ -69,7 +75,7 @@ func (g *Generator) generateServiceClient(gfile *protogen.GeneratedFile, file *p
 	gfile.P("name string")
 	gfile.P("}")
 
-	if g.standalone {
+	if g.standalone && !g.samePackage {
 		gfile.P("func New", serviceName, "Client(name string, c ", microClientPackage.Ident("Client"), ") ", gfile.QualifiedGoIdent(file.GoImportPath.Ident(serviceName+"Client")), " {")
 	} else {
 		gfile.P("func New", serviceName, "Client(name string, c ", microClientPackage.Ident("Client"), ") ", serviceName, "Client {")
@@ -355,7 +361,7 @@ func (g *Generator) generateServiceClientMethods(gfile *protogen.GeneratedFile, 
 func (g *Generator) generateServiceServer(gfile *protogen.GeneratedFile, file *protogen.File, service *protogen.Service) {
 	serviceName := service.GoName
 	gfile.P("type ", unexport(serviceName), "Server struct {")
-	if g.standalone {
+	if g.standalone && !g.samePackage {
 		gfile.P(gfile.QualifiedGoIdent(file.GoImportPath.Ident(serviceName + "Server")))
 	} else {
 		gfile.P(serviceName, "Server")
@@ -507,7 +513,7 @@ func (g *Generator) generateServiceServerMethods(gfile *protogen.GeneratedFile, 
 
 func (g *Generator) generateServiceRegister(gfile *protogen.GeneratedFile, file *protogen.File, service *protogen.Service, component string) {
 	serviceName := service.GoName
-	if g.standalone {
+	if g.standalone && !g.samePackage {
 		gfile.P("func Register", serviceName, "Server(s ", microServerPackage.Ident("Server"), ", sh ", gfile.QualifiedGoIdent(file.GoImportPath.Ident(serviceName+"Server")), ", opts ...", microServerPackage.Ident("HandlerOption"), ") error {")
 	} else {
 		gfile.P("func Register", serviceName, "Server(s ", microServerPackage.Ident("Server"), ", sh ", serviceName, "Server, opts ...", microServerPackage.Ident("HandlerOption"), ") error {")
@@ -595,7 +601,7 @@ func (g *Generator) generateClientFuncSignature(gfile *protogen.GeneratedFile, s
 	if !method.Desc.IsStreamingClient() && !method.Desc.IsStreamingServer() {
 		args = append(args, "*", gfile.QualifiedGoIdent(method.Output.GoIdent))
 	} else {
-		if g.standalone {
+		if g.standalone && !g.samePackage {
 			args = append(args, gfile.QualifiedGoIdent(file.GoImportPath.Ident(serviceName+"_"+method.GoName+"Client")))
 		} else {
 			args = append(args, serviceName+"_"+method.GoName+"Client")
@@ -868,7 +874,7 @@ func (g *Generator) generateServiceDesc(gfile *protogen.GeneratedFile, file *pro
 	gfile.P("// and not to be introspected or modified (even as a copy)")
 	gfile.P("var ", serviceName, "_ServiceDesc", " = ", grpcPackage.Ident("ServiceDesc"), " {")
 	gfile.P("ServiceName: ", strconv.Quote(string(service.Desc.FullName())), ",")
-	if g.standalone {
+	if g.standalone && !g.samePackage {
 		gfile.P("HandlerType: (*", gfile.QualifiedGoIdent(file.GoImportPath.Ident(serviceName+"Server")), ")(nil),")
 	} else {
 		gfile.P("HandlerType: (*", serviceName, "Server)(nil),")
