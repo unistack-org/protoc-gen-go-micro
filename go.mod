@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/fatih/structtag v1.2.0
 	github.com/jhump/protoreflect v1.19.0
-	github.com/vektah/gqlparser/v2 v2.5.65
+	github.com/vektah/gqlparser/v2 v2.5.66
 	go.unistack.org/micro-proto/v5 v5.0.0
 	google.golang.org/protobuf v1.36.12
 )
